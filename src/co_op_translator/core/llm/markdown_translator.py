@@ -716,6 +716,9 @@ class MarkdownTranslator(ABC):
         prompt_runner: PromptRunner | None = None,
         preserve_structure: bool = False,
     ) -> str:
+        preserve_structure = preserve_structure or bool(
+            self._model_run and self._model_run.options.preserve_structure
+        )
         slots = MarkdownProseSlots.from_source(chunk) if preserve_structure else None
         if slots is not None:
             if not slots.fragments:

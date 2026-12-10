@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from co_op_translator.core.llm.markdown_translator import MarkdownTranslator
+from co_op_translator.core.llm.markdown_models import MarkdownModelRun
 from co_op_translator.utils.common.exit_codes import PartialTranslationError
 from co_op_translator.utils.markdown.notebook_cells import (
     get_cell_source_text,
@@ -36,6 +37,7 @@ class JupyterNotebookTranslator:
         image_dir: Path | None = None,
         lang_subdir: Path | None = None,
         context: str | None = None,
+        model_run: MarkdownModelRun | None = None,
     ):
         """Initialize the notebook translator.
 
@@ -47,7 +49,9 @@ class JupyterNotebookTranslator:
         self.image_dir = image_dir
         self.lang_subdir = Path(lang_subdir) if lang_subdir else None
         self.context = context
-        self.markdown_translator = MarkdownTranslator.create(context=context)
+        self.markdown_translator = MarkdownTranslator.create(
+            context=context, model_run=model_run
+        )
 
     def _load_notebook(self, notebook: str | dict[str, Any]) -> dict[str, Any]:
         if isinstance(notebook, dict):
@@ -130,6 +134,7 @@ class JupyterNotebookTranslator:
         image_dir: Path | None = None,
         lang_subdir: Path | None = None,
         context: str | None = None,
+        model_run: MarkdownModelRun | None = None,
     ) -> "JupyterNotebookTranslator":
         """Create a Jupyter Notebook translator instance.
 
@@ -147,4 +152,5 @@ class JupyterNotebookTranslator:
             image_dir=image_dir,
             lang_subdir=lang_subdir,
             context=context,
+            model_run=model_run,
         )

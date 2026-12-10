@@ -218,6 +218,7 @@ class ProjectTranslator:
                 image_dir=self.image_dir,
                 lang_subdir=self.lang_subdir,
                 context=self.context,
+                model_run=self._markdown_model_run,
             )
 
         self.text_translator = new_text_translator

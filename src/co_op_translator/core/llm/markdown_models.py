@@ -10,6 +10,7 @@ class MarkdownModelOptions:
     primary_deployment: str
     recovery_deployment: str
     max_recovery_calls: int = 20
+    preserve_structure: bool = False
 
     def __post_init__(self) -> None:
         primary = self.primary_deployment.strip()
@@ -20,6 +21,8 @@ class MarkdownModelOptions:
             )
         if type(self.max_recovery_calls) is not int or self.max_recovery_calls < 1:
             raise ValueError("max_recovery_calls must be a positive integer.")
+        if type(self.preserve_structure) is not bool:
+            raise ValueError("preserve_structure must be a boolean.")
         object.__setattr__(self, "primary_deployment", primary)
         object.__setattr__(self, "recovery_deployment", recovery)
 

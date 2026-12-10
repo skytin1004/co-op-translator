@@ -471,6 +471,56 @@ async def test_invalid_recovery_can_split_without_retranslating_valid_chunks(cli
     assert terra.complete.await_count == 1
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("notebook", [False, True])
+async def test_explicit_prose_mode_preserves_code_on_primary_for_markdown_and_notebooks(
+    tmp_path, clients, notebook
+):
+    from co_op_translator.core.project.project_translator import ProjectTranslator
+
+    luna, terra, _ = clients
+    luna.complete.side_effect = lambda _system, user: _translate_fragments(
+        user, {"Guide": "Guía"}
+    )
+    run = MarkdownModelRun(
+        MarkdownModelOptions("luna-pilot", "terra-pilot", preserve_structure=True)
+    )
+    project = ProjectTranslator(
+        "es",
+        root_dir=tmp_path,
+        translation_types=["markdown", "notebook"],
+        add_disclaimer=False,
+        markdown_model_run=run,
+    )
+    source = "# Guide\n\n    Do not translate this code\n"
+    if notebook:
+        payload = {
+            "cells": [
+                {"cell_type": "markdown", "metadata": {}, "source": source},
+                {
+                    "cell_type": "code",
+                    "source": "print('unchanged')",
+                    "outputs": [],
+                    "metadata": {},
+                },
+            ],
+            "metadata": {},
+            "nbformat": 4,
+            "nbformat_minor": 5,
+        }
+        output = json.loads(
+            await project.notebook_translator.translate_notebook(payload, "es")
+        )
+        assert output["cells"][1] == payload["cells"][1]
+        result = output["cells"][0]["source"]
+        result = result if isinstance(result, str) else "".join(result)
+    else:
+        result = await project.markdown_translator.translate_markdown(source, "es")
+    assert result == "# Guía\n\n    Do not translate this code\n"
+    assert luna.complete.await_count == 1
+    terra.complete.assert_not_awaited()
+
+
 @pytest.mark.parametrize(
     "prefix, suffix",
     [
