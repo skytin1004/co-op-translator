@@ -7,6 +7,7 @@ from typing import List
 
 from co_op_translator.config.constants import SUPPORTED_MARKDOWN_EXTENSIONS
 from co_op_translator.utils.common.progress import get_progress_reporter
+from co_op_translator.utils.common.exit_codes import PartialTranslationError
 from co_op_translator.utils.common.metadata_utils import (
     extract_content_without_metadata,
     extract_metadata_from_content,
@@ -68,6 +69,7 @@ class TranslationMaintenanceMixin:
         ]
 
         modified_count = 0
+        errors: list[str] = []
 
         for items, translate, label, stage_key in (
             (
@@ -92,7 +94,14 @@ class TranslationMaintenanceMixin:
                 unit="file",
             )
             modified_count += sum(bool(result) for result in results)
+            errors.extend(
+                f"Failed to retranslate file: {path} (lang: {language})"
+                for (path, language), result in zip(items, results, strict=True)
+                if not result
+            )
 
+        if errors:
+            raise PartialTranslationError(modified_count, errors)
         return modified_count
 
     async def retranslate_outdated_images(

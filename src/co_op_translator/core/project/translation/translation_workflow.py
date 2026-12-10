@@ -7,6 +7,7 @@ from co_op_translator.config.base_config import Config
 from co_op_translator.config.constants import SUPPORTED_MARKDOWN_EXTENSIONS
 from co_op_translator.core.project.directory_manager import DirectoryManager
 from co_op_translator.utils.common.progress import get_progress_reporter
+from co_op_translator.utils.common.exit_codes import PartialTranslationError
 from co_op_translator.utils.common.file_utils import (
     canonicalize_image_links_in_translations,
     migrate_images_to_webp,
@@ -211,9 +212,13 @@ class TranslationWorkflowMixin:
                         logger.debug(
                             f"Failed to estimate tokens for outdated files: {e}"
                         )
-                    outdated_modified = await self.retranslate_outdated_files(
-                        outdated_files
-                    )
+                    try:
+                        outdated_modified = await self.retranslate_outdated_files(
+                            outdated_files
+                        )
+                    except PartialTranslationError as exc:
+                        outdated_modified = exc.translated
+                        all_errors.extend(str(error) for error in exc.errors)
                     total_modified += outdated_modified
 
             # Find outdated images needing retranslation

@@ -454,25 +454,37 @@ class MarkdownTranslator(ABC):
                     continue
                 break
 
+        recovery_failure: MarkdownRecoveryError | None = None
         if (
             self._model_run is not None
             and self._recovery_prompt_runner is not None
             and validation_failures >= 2
             and last_validation_error is not None
         ):
-            return await self._translate_chunk_on_recovery_model(
-                chunk,
-                language_code,
-                language_name,
-                is_rtl,
-                md_file_path,
-                chunk_label,
-                index,
-                total,
-                source_line_start,
-                error=last_validation_error,
-                prefix_error=last_error,
-            )
+            try:
+                return await self._translate_chunk_on_recovery_model(
+                    chunk,
+                    language_code,
+                    language_name,
+                    is_rtl,
+                    md_file_path,
+                    chunk_label,
+                    index,
+                    total,
+                    source_line_start,
+                    error=last_validation_error,
+                    prefix_error=last_error,
+                )
+            except MarkdownRecoveryError as exc:
+                # A rejected recovery response should not bypass the existing
+                # smaller-chunk path. Bound subdivision as well as model calls;
+                # provider/configuration errors remain terminal.
+                if split_depth >= len(self.RECOVERY_CHUNK_MAX_TOKENS) or not isinstance(
+                    exc.__cause__,
+                    (TranslationIncompleteError, TranslationScriptQualityError),
+                ):
+                    raise
+                recovery_failure = exc
 
         if (
             last_error
@@ -524,6 +536,8 @@ class MarkdownTranslator(ABC):
 
         subchunks = self._split_failed_chunk(chunk, split_depth, last_error)
         if len(subchunks) <= 1:
+            if recovery_failure is not None:
+                raise recovery_failure
             raise TranslationIncompleteError(
                 f"Markdown translation remained incomplete for chunk {chunk_label} "
                 f"of '{md_file_path.name}', and the chunk could not be split further.",

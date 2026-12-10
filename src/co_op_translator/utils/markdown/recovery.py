@@ -125,7 +125,25 @@ class MarkdownProseSlots:
         parts: list[str] = []
 
         previous_token_end = last_span_end = 0
-        tokens = (token.span() for token in _LAYOUT_SYNTAX.finditer(source))
+        # Regex delimiters alone cannot recognize indented code (including code
+        # nested in lists). Such text must never become editable prose slots:
+        # changing it violates both code preservation and the final AST check.
+        offsets = [0]
+        for line in source.splitlines(keepends=True):
+            offsets.append(offsets[-1] + len(line))
+        protected = [token.span() for token in _LAYOUT_SYNTAX.finditer(source)]
+        protected.extend(
+            (offsets[token.map[0]], offsets[token.map[1]])
+            for token in _MARKDOWN_PARSER.parse(source)
+            if token.type in {"code_block", "fence"} and token.map is not None
+        )
+        merged: list[tuple[int, int]] = []
+        for start, end in sorted(protected):
+            if merged and start <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+            else:
+                merged.append((start, end))
+        tokens = iter(merged)
         for token_start, token_end in chain(tokens, [(len(source), len(source))]):
             gap_start = previous_token_end
             gap = source[gap_start:token_start]

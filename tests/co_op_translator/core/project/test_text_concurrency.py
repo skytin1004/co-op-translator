@@ -188,7 +188,13 @@ async def test_failed_results_are_attributed_to_input_files(tmp_path, kind):
         (source, tmp_path / "translations" / lang / source.name)
         for lang in ("ko", "ja")
     ]
-    assert await manager.retranslate_outdated_files(pairs) == 1
+    from co_op_translator.utils.common.exit_codes import PartialTranslationError
+
+    with pytest.raises(PartialTranslationError) as exc:
+        await manager.retranslate_outdated_files(pairs)
+    assert exc.value.translated == 1
+    assert len(exc.value.errors) == 1
+    assert "ja" in str(exc.value.errors[0]) and source.name in str(exc.value.errors[0])
 
 
 @pytest.mark.asyncio

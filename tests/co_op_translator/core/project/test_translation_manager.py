@@ -611,16 +611,20 @@ async def test_retranslate_outdated_files_counts_only_successful_translations(
         side_effect=["translated.md", ""]
     )
 
-    modified_count = await translation_manager.retranslate_outdated_files(
-        outdated_files
-    )
+    from co_op_translator.utils.common.exit_codes import PartialTranslationError
 
-    assert modified_count == 1
+    with pytest.raises(PartialTranslationError) as exc:
+        await translation_manager.retranslate_outdated_files(outdated_files)
+    assert exc.value.translated == 1
+    assert len(exc.value.errors) == 1
+    assert "failed.md" in str(exc.value.errors[0])
+    assert "ko" in str(exc.value.errors[0])
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("outdated_failure", [False, True])
 async def test_translate_project_async_runs_public_workflow_for_outdated_files(
-    translation_manager, temp_project_dir, caplog
+    translation_manager, temp_project_dir, caplog, outdated_failure
 ):
     test_md = temp_project_dir / "docs" / "test.md"
     translation_manager.language_codes = ["ko"]
@@ -630,6 +634,14 @@ async def test_translate_project_async_runs_public_workflow_for_outdated_files(
         ]
     )
     translation_manager.retranslate_outdated_files = AsyncMock(return_value=1)
+    expected_errors = []
+    if outdated_failure:
+        from co_op_translator.utils.common.exit_codes import PartialTranslationError
+
+        expected_errors = ["Failed to retranslate docs/test.md (lang: ko)"]
+        translation_manager.retranslate_outdated_files.side_effect = (
+            PartialTranslationError(1, expected_errors)
+        )
     translation_manager.translate_all_markdown_files = AsyncMock(return_value=(0, []))
     translation_manager.translation_types = ["markdown"]
     translation_manager.directory_manager = MagicMock()
@@ -649,8 +661,9 @@ async def test_translate_project_async_runs_public_workflow_for_outdated_files(
     modified_count, errors = await translation_manager.translate_project_async()
 
     assert modified_count == 1
-    assert errors == []
-    assert "Translation completed. Modified 1 files." in caplog.messages
+    assert errors == expected_errors
+    if not outdated_failure:
+        assert "Translation completed. Modified 1 files." in caplog.messages
     translation_manager.directory_manager.cleanup_orphaned_translations.assert_called_once()
     translation_manager.directory_manager.sync_directory_structure.assert_called_once()
     translation_manager.get_outdated_translations.assert_called_once()

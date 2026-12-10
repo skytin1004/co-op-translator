@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from co_op_translator.core.llm.markdown_translator import MarkdownTranslator
+from co_op_translator.utils.common.exit_codes import PartialTranslationError
 from co_op_translator.utils.markdown.notebook_cells import (
     get_cell_source_text,
     iter_markdown_cells,
@@ -79,6 +80,7 @@ class JupyterNotebookTranslator:
         # Track which cells were translated for logging
         translated_cells = 0
         total_markdown_cells = 0
+        errors: list[str] = []
 
         # Process each cell
         for cell in iter_markdown_cells(translated_notebook):
@@ -98,6 +100,10 @@ class JupyterNotebookTranslator:
                 translated_cells += 1
 
             except Exception as e:
+                errors.append(
+                    f"{notebook_name}, Markdown cell {total_markdown_cells} "
+                    f"(lang: {language_code}): {e}"
+                )
                 logger.warning(
                     f"Failed to translate cell in {notebook_name}: {e}. "
                     f"Keeping original content."
@@ -107,6 +113,11 @@ class JupyterNotebookTranslator:
             f"Translated {translated_cells}/{total_markdown_cells} markdown cells "
             f"in {notebook_name}"
         )
+
+        # A retained source cell is not a successful translation. Let the project
+        # layer preserve the existing target and record a retriable file failure.
+        if errors:
+            raise PartialTranslationError(translated_cells, errors)
 
         # Return the modified notebook as JSON string
         return json.dumps(translated_notebook, ensure_ascii=False, indent=1)

@@ -17,6 +17,7 @@ from co_op_translator.utils.common.metadata_utils import (
     read_text_metadata_for_source,
 )
 from co_op_translator.utils.markdown.processing import compare_line_breaks
+from co_op_translator.utils.common.exit_codes import PartialTranslationError
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +92,8 @@ class TranslationStatusMixin:
                 await self.retranslate_outdated_files(outdated_files)
 
             return modified_count, errors
+        except PartialTranslationError as exc:
+            return exc.translated, [str(error) for error in exc.errors]
         except Exception as e:
             logger.error(f"Failed to check outdated files: {e}")
             errors.append(str(e))

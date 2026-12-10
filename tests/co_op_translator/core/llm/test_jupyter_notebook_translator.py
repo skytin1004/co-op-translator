@@ -319,28 +319,18 @@ class TestJupyterNotebookTranslator:
 
         # Create translator and translate
         translator = JupyterNotebookTranslator.create()
-        result = await translator.translate_notebook(
-            temp_notebook_file.read_text(encoding="utf-8"),
-            "ko",
-            source_path=temp_notebook_file,
-        )
+        from co_op_translator.utils.common.exit_codes import PartialTranslationError
 
-        # Verify translation still completes (graceful error handling)
-        translated_notebook = json.loads(result)
-        assert "cells" in translated_notebook
-
-        # Verify warning was logged
+        original = temp_notebook_file.read_text(encoding="utf-8")
+        with pytest.raises(PartialTranslationError) as exc:
+            await translator.translate_notebook(
+                original, "ko", source_path=temp_notebook_file
+            )
+        assert exc.value.translated == 0
+        assert exc.value.errors
+        assert "Translation API error" in str(exc.value.errors[0])
         assert "Failed to translate cell" in caplog.text
-
-        # Verify original content is preserved when translation fails
-        markdown_cells = [
-            cell
-            for cell in translated_notebook["cells"]
-            if cell["cell_type"] == "markdown"
-        ]
-        assert len(markdown_cells) > 0
-        # Original content should be preserved
-        assert "Hello World" in "".join(markdown_cells[0]["source"])
+        assert temp_notebook_file.read_text(encoding="utf-8") == original
 
     @patch("co_op_translator.core.llm.jupyter_notebook_translator.MarkdownTranslator")
     @pytest.mark.asyncio

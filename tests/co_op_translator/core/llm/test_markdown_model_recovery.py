@@ -415,6 +415,63 @@ def test_prose_recovery_escapes_only_after_markup_would_change():
 
 
 @pytest.mark.parametrize(
+    "code",
+    [
+        "    You can also see Peter's movement:\n\n    ![Walk](images/random_walk.gif)\n",
+        "```text\nDo not translate this code\n```\n",
+        "- Example:\n\n        Do not translate this code\n",
+    ],
+)
+def test_prose_recovery_keeps_parsed_code_out_of_editable_fragments(code):
+    # The indented-code case reproduces ML 8-Reinforcement/1-QLearning/README.md.
+    source = "# Guide\n\n" + code + "\nRead this guide.\n"
+    slots = MarkdownProseSlots.from_source(source)
+    assert not any(
+        "Do not translate" in value
+        or "Peter's movement" in value
+        or "random_walk.gif" in value
+        for value in slots.fragments.values()
+    )
+    replacements = {"Guide": "Guía", "Read this guide.": "Lee esta guía."}
+    rendered = slots.render(
+        json.dumps(
+            {
+                key: replacements.get(value, value)
+                for key, value in slots.fragments.items()
+            }
+        )
+    )
+    assert code in rendered
+    assert rendered.startswith("# Guía\n")
+    assert rendered.endswith("Lee esta guía.\n")
+
+
+@pytest.mark.asyncio
+async def test_invalid_recovery_can_split_without_retranslating_valid_chunks(clients):
+    luna, terra, _ = clients
+
+    def primary(_system, user):
+        if "First" in user and "Second" in user:
+            return _drop_destination(user)
+        return ModelResponse(
+            user.replace("First", "Primero").replace("Second", "Segundo"), "stop"
+        )
+
+    luna.complete.side_effect = primary
+    terra.complete.return_value = ModelResponse("invalid JSON", "stop")
+    translator = model_client_translator.ModelClientMarkdownTranslator(
+        model_run=MarkdownModelRun(MarkdownModelOptions("luna-pilot", "terra-pilot", 1))
+    )
+    source = "[First](one.md)\n[Second](two.md)\n"
+    assert (
+        await translator.translate_markdown(source, "es")
+        == "[Primero](one.md)\n[Segundo](two.md)\n"
+    )
+    assert luna.complete.await_count == 4
+    assert terra.complete.await_count == 1
+
+
+@pytest.mark.parametrize(
     "prefix, suffix",
     [
         ("", "\nTranslation complete."),
