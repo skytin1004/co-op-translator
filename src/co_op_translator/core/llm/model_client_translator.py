@@ -1,16 +1,24 @@
 import asyncio
+import json
 from functools import partial
 import logging
 import time
 from pathlib import Path
+from pydantic import ConfigDict, Field, ValidationError, create_model
 
 from co_op_translator.config.llm_config.config import LLMConfig
 from co_op_translator.config.llm_config.provider import LLMProvider
 from co_op_translator.core.llm.markdown_models import MarkdownModelRun
-from co_op_translator.core.llm.markdown_translator import MarkdownTranslator
+from co_op_translator.core.llm.markdown_translator import (
+    MarkdownTranslator,
+    TranslationIncompleteError,
+)
 from co_op_translator.core.llm.model_clients import (
     TranslationModelClient,
     create_translation_model_client,
+)
+from co_op_translator.core.llm.model_clients.protocol import (
+    StructuredTranslationModelClient,
 )
 from co_op_translator.core.llm.model_clients.factory import (
     create_azure_deployment_client,
@@ -98,7 +106,43 @@ class ModelClientMarkdownTranslator(MarkdownTranslator):
 
         start_time = time.time()
         client = self.model_client if model_client is None else model_client
-        response = await client.complete(system_text, user_text)
+        schema = None
+        if self._model_run is not None and isinstance(
+            client, StructuredTranslationModelClient
+        ):
+            try:
+                payload = json.loads(user_text)
+            except (ValueError, TypeError):
+                payload = None
+            if (
+                isinstance(payload, dict)
+                and isinstance(payload.get("layout"), str)
+                and isinstance(payload.get("fragments"), dict)
+                and payload["fragments"]
+                and all(
+                    isinstance(key, str) and key.isdecimal() and isinstance(value, str)
+                    for key, value in payload["fragments"].items()
+                )
+            ):
+                schema = create_model(
+                    "MarkdownProseFragments",
+                    __config__=ConfigDict(extra="forbid"),
+                    **{key: (str, Field(min_length=1)) for key in payload["fragments"]},
+                )
+        if schema is None:
+            response = await client.complete(system_text, user_text)
+        else:
+            try:
+                response = await client.complete(
+                    system_text, user_text, response_format=schema
+                )
+            except (ValidationError, json.JSONDecodeError) as exc:
+                # Only malformed model output is retriable. HTTP, configuration,
+                # and provider refusals retain their existing terminal behavior.
+                raise TranslationIncompleteError(
+                    "Structured prose response did not match the requested fragment schema.",
+                    protected_placeholder_mismatch=True,
+                ) from exc
         self._raise_for_finish_reason(response.finish_reason, index, total)
         logger.info(
             "Prompt %s/%s completed in %s seconds",

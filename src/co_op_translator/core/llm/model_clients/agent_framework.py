@@ -28,6 +28,7 @@ class AgentFrameworkModelClient:
         user_content: str,
         *,
         temperature: float | None = None,
+        response_format: type[BaseModel] | None = None,
     ) -> ModelResponse:
         messages = []
         if system_prompt:
@@ -35,6 +36,8 @@ class AgentFrameworkModelClient:
         messages.append(Message("user", [user_content]))
 
         options: dict[str, Any] = {}
+        if response_format is not None:
+            options["response_format"] = response_format
         if temperature is not None:
             options["temperature"] = temperature
         if self._max_output_tokens is not None:

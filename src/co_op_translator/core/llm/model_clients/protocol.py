@@ -35,6 +35,16 @@ class TranslationModelClient(Protocol):
 class StructuredTranslationModelClient(TranslationModelClient, Protocol):
     """Model client that can validate responses against a Pydantic schema."""
 
+    async def complete(
+        self,
+        system_prompt: str,
+        user_content: str,
+        *,
+        temperature: float | None = None,
+        response_format: type[BaseModel] | None = None,
+    ) -> ModelResponse:
+        """Request a schema while retaining completion and refusal metadata."""
+
     async def complete_structured(
         self,
         system_prompt: str,

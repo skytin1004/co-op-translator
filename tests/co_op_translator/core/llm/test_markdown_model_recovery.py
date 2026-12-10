@@ -95,6 +95,82 @@ def _drop_destination(user_content: str) -> ModelResponse:
     return ModelResponse(unsafe, "stop")
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("finish_reason", ["stop", "length", "content_filter"])
+async def test_prose_schema_reaches_azure_without_losing_terminal_finish_reasons(
+    monkeypatch, finish_reason
+):
+    from agent_framework.openai import OpenAIChatCompletionClient
+    from co_op_translator.core.llm.model_clients.agent_framework import (
+        AgentFrameworkModelClient,
+    )
+
+    requests = []
+
+    def endpoint(request):
+        payload = json.loads(request.content)
+        requests.append(payload)
+        schema = payload["response_format"]["json_schema"]["schema"]
+        assert payload["response_format"]["type"] == "json_schema"
+        assert schema["additionalProperties"] is False
+        assert schema["required"] == ["1"]
+        assert schema["properties"]["1"]["type"] == "string"
+        return Response(
+            200,
+            json={
+                "id": "response",
+                "object": "chat.completion",
+                "created": 0,
+                "model": "primary",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": '{"1":"Guía"}'},
+                        "finish_reason": finish_reason,
+                    }
+                ],
+                "usage": {
+                    "prompt_tokens": 1,
+                    "completion_tokens": 1,
+                    "total_tokens": 2,
+                },
+            },
+        )
+
+    async with AsyncClient(transport=MockTransport(endpoint)) as http_client:
+        sdk = AsyncOpenAI(
+            api_key="test",
+            base_url="https://example.test/openai/v1/",
+            http_client=http_client,
+        )
+        client = AgentFrameworkModelClient(
+            OpenAIChatCompletionClient(model="primary", async_client=sdk)
+        )
+        monkeypatch.setattr(
+            model_client_translator,
+            "create_azure_deployment_client",
+            lambda *args, **kwargs: client,
+        )
+        run = MarkdownModelRun(
+            MarkdownModelOptions("primary", "recovery", preserve_structure=True)
+        )
+        translator = model_client_translator.ModelClientMarkdownTranslator(
+            model_run=run
+        )
+        if finish_reason == "stop":
+            assert await translator.translate_markdown("# Guide\n", "es") == "# Guía\n"
+        else:
+            error = (
+                TranslationContentFilterError
+                if finish_reason == "content_filter"
+                else TranslationIncompleteError
+            )
+            with pytest.raises(error):
+                await translator.translate_markdown("# Guide\n", "es")
+        assert run._recovery_calls == 0
+        assert len(requests) == (2 if finish_reason == "length" else 1)
+
+
 def _complete(user_content: str) -> ModelResponse:
     return ModelResponse(user_content, "stop")
 
