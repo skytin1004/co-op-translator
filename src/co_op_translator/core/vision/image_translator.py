@@ -31,6 +31,8 @@ logger = logging.getLogger(__name__)
 
 
 class ImageTranslator(ABC):
+    preserve_background = False
+
     def __init__(self, default_output_dir="./translated_images", root_dir="."):
         """Initialize translator dependencies.
 
@@ -224,7 +226,11 @@ class ImageTranslator(ABC):
                         continue
 
                     bg_color, _ = get_dominant_color(image, bounding_box_flat)
-                    final_bg_color = adjust_bg_color(bg_color)
+                    final_bg_color = (
+                        bg_color
+                        if self.preserve_background
+                        else adjust_bg_color(bg_color)
+                    )
                     draw = ImageDraw.Draw(image)
                     draw.polygon(bounding_box_tuples, fill=final_bg_color)
 
@@ -370,7 +376,11 @@ class ImageTranslator(ABC):
                             pass  # Keep previous font
 
                     bg_color, _ = get_dominant_color(image, bounding_box)
-                    final_bg_color = adjust_bg_color(bg_color)
+                    final_bg_color = (
+                        bg_color
+                        if self.preserve_background
+                        else adjust_bg_color(bg_color)
+                    )
                     mask_image = create_filled_polygon_mask(
                         bounding_box, image.size, final_bg_color
                     )
@@ -492,7 +502,7 @@ class ImageTranslator(ABC):
         """Create appropriate ImageTranslator instance based on configuration.
 
         Factory method that determines and instantiates the correct provider-specific
-        implementation (currently only Azure AI Service is supported).
+        implementation.
 
         Args:
             default_output_dir: Default directory used by project orchestration
@@ -504,22 +514,26 @@ class ImageTranslator(ABC):
         Raises:
             ValueError: If Azure AI Service is not properly configured
         """
-        try:
-            from co_op_translator.config.vision_config.config import VisionConfig
+        from co_op_translator.config.vision_config.config import VisionConfig
 
-            provider = VisionConfig.get_available_provider()
-
-            if provider == VisionProvider.AZURE_COMPUTER_VISION:
-                from co_op_translator.core.vision.providers.azure.image_translator import (
-                    AzureImageTranslator,
-                )
-
-                return AzureImageTranslator(default_output_dir, root_dir)
-
-        except (ImportError, ValueError) as e:
-            logger.warning(f"Azure AI Service is not properly configured: {e}")
-            raise ValueError(
-                "Image translation is not configured: Missing required environment variables "
-                "(AZURE_AI_SERVICE_API_KEY, AZURE_AI_SERVICE_ENDPOINT). "
-                "Please check your .env file and ensure your Azure AI service credentials are set correctly."
+        provider = VisionConfig.get_available_provider()
+        if provider is None:
+            raise ValueError(VisionConfig.missing_credentials_message())
+        if provider == VisionProvider.AZURE_OPENAI:
+            from co_op_translator.core.vision.providers.azure.azure_openai import (
+                AzureOpenAIImageTranslator,
             )
+
+            return AzureOpenAIImageTranslator(default_output_dir, root_dir)
+        if provider == VisionProvider.AZURE_DOCUMENT_INTELLIGENCE:
+            from co_op_translator.core.vision.providers.azure.document_intelligence import (
+                DocumentIntelligenceImageTranslator,
+            )
+
+            return DocumentIntelligenceImageTranslator(default_output_dir, root_dir)
+
+        from co_op_translator.core.vision.providers.azure.image_translator import (
+            AzureImageTranslator,
+        )
+
+        return AzureImageTranslator(default_output_dir, root_dir)
