@@ -52,6 +52,7 @@ def client(config, monkeypatch):
 
 
 def response(lines, finish="stop", refusal=None):
+    lines = [dict(zip(vision._REGION_FIELDS, row, strict=True)) for row in lines]
     message = SimpleNamespace(content=json.dumps({"lines": lines}), refusal=refusal)
     return SimpleNamespace(
         choices=[SimpleNamespace(message=message, finish_reason=finish)]
@@ -116,6 +117,18 @@ def test_single_request_with_pixel_boxes(client, tmp_path, use_async):
     create.assert_called_once()
     args = create.call_args.kwargs
     assert args["model"] == "my-deployment"
+    schema = args["response_format"]["json_schema"]
+    assert schema["strict"] is True
+    region = schema["schema"]["properties"]["lines"]["items"]
+    assert region["additionalProperties"] is False
+    assert region["required"] == [
+        "source",
+        "translation",
+        "left",
+        "top",
+        "right",
+        "bottom",
+    ]
     assert "Korean" in args["messages"][0]["content"]
     url = args["messages"][1]["content"][0]["image_url"]["url"]
     assert url.startswith("data:image/png;base64,")
@@ -144,7 +157,22 @@ def test_single_request_with_pixel_boxes(client, tmp_path, use_async):
 def test_one_invalid_region_rejects_entire_result(row):
     with pytest.raises(ValueError):
         vision._parse_regions(
-            json.dumps({"lines": [["a", "b", 10, 10, 100, 100], row]}), 100, 100
+            json.dumps(
+                {
+                    "lines": [
+                        dict(
+                            zip(
+                                vision._REGION_FIELDS,
+                                ["a", "b", 10, 10, 100, 100],
+                                strict=True,
+                            )
+                        ),
+                        dict(zip(vision._REGION_FIELDS, row)),
+                    ],
+                }
+            ),
+            100,
+            100,
         )
 
 

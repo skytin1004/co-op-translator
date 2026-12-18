@@ -58,6 +58,25 @@ def test_link_destination_placeholders_preserve_nested_image_links():
     assert restore_markdown_link_destinations(protected, placeholder_map) == document
 
 
+def test_link_inside_image_label_uses_document_offsets():
+    document = (
+        "# Overview\n\n"
+        "| ![ Sketchnote by [(@author)](https://example.com/author) ](art.png) |\n"
+        "| :---: |\n"
+    )
+    assert [
+        (item.kind, item.destination) for item in markdown_link_destinations(document)
+    ] == [("link", "https://example.com/author"), ("image", "art.png")]
+
+    protected, placeholders = replace_markdown_link_destinations(document)
+    assert protected == (
+        "# Overview\n\n"
+        "| ![ Sketchnote by [(@author)](@@LINK_DESTINATION_0@@) ](@@LINK_DESTINATION_1@@) |\n"
+        "| :---: |\n"
+    )
+    assert restore_markdown_link_destinations(protected, placeholders) == document
+
+
 def test_link_destination_placeholders_protect_reference_definitions():
     document = (
         "[Full][guide], [Collapsed][], and [Shortcut].\n\n"

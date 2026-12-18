@@ -15,6 +15,7 @@ from markdown_it.token import Token
 from co_op_translator.utils.markdown.spans import mask_markdown_code
 
 _DESTINATION_SPANS_ENV_KEY = "co_op_translator_link_destination_spans"
+_IMAGE_LABEL_OFFSET_ENV_KEY = "co_op_translator_image_label_offset"
 _HTML_ATTRIBUTE_RE = re.compile(
     r"(?ix)\b(?P<name>href|src)\s*=\s*"
     r'(?:"(?P<double>[^"]*)"|\'(?P<single>[^\']*)\'|(?P<bare>[^\s\"\'=<>`]+))'
@@ -33,20 +34,15 @@ class _DestinationSpan:
 def _record_span(state: StateInline, start: int, end: int, kind: str) -> None:
     destination = state.src[start:end]
     if destination:
+        offset = state.env.get(_IMAGE_LABEL_OFFSET_ENV_KEY, 0)
         state.env.setdefault(_DESTINATION_SPANS_ENV_KEY, []).append(
-            _DestinationSpan(start, end, kind)
+            _DestinationSpan(offset + start, offset + end, kind)
         )
 
 
 def _destination_span_from_markdown_it(
-    state: StateInline, marker_start: int, *, is_image: bool
+    state: StateInline, label_end: int
 ) -> tuple[int, int] | None:
-    label_marker = marker_start + 1 if is_image else marker_start
-    label_end = state.md.helpers.parseLinkLabel(
-        state,
-        label_marker,
-        not is_image,
-    )
     if label_end < 0:
         return None
 
@@ -82,11 +78,12 @@ def _destination_span_from_markdown_it(
 
 
 def _capture_link_destination(state: StateInline, silent: bool) -> bool:
-    marker_start = state.pos
     span = (
         None
         if silent
-        else _destination_span_from_markdown_it(state, marker_start, is_image=False)
+        else _destination_span_from_markdown_it(
+            state, state.md.helpers.parseLinkLabel(state, state.pos, True)
+        )
     )
     matched = parse_link(state, silent)
     if matched and span is not None:
@@ -95,13 +92,19 @@ def _capture_link_destination(state: StateInline, silent: bool) -> bool:
 
 
 def _capture_image_destination(state: StateInline, silent: bool) -> bool:
-    marker_start = state.pos
-    span = (
-        None
-        if silent
-        else _destination_span_from_markdown_it(state, marker_start, is_image=True)
-    )
-    matched = parse_image(state, silent)
+    if silent or not state.src.startswith("![", state.pos, state.posMax):
+        return parse_image(state, silent)
+    label_start = state.pos + 2
+    label_end = state.md.helpers.parseLinkLabel(state, label_start - 1, False)
+    span = _destination_span_from_markdown_it(state, label_end)
+    # markdown-it reparses an image label as a substring. Any destination
+    # recorded by that nested parser must be offset back into the document.
+    previous = state.env.get(_IMAGE_LABEL_OFFSET_ENV_KEY, 0)
+    state.env[_IMAGE_LABEL_OFFSET_ENV_KEY] = previous + label_start
+    try:
+        matched = parse_image(state, silent)
+    finally:
+        state.env[_IMAGE_LABEL_OFFSET_ENV_KEY] = previous
     if matched and span is not None:
         _record_span(state, *span, "image")
     return matched
