@@ -11,6 +11,7 @@ from co_op_translator.config.llm_config.provider import LLMProvider
 from co_op_translator.core.llm.markdown_models import MarkdownModelRun
 from co_op_translator.core.llm.markdown_translator import (
     MarkdownTranslator,
+    TranslationContentFilterError,
     TranslationIncompleteError,
 )
 from co_op_translator.core.llm.model_clients import (
@@ -143,7 +144,38 @@ class ModelClientMarkdownTranslator(MarkdownTranslator):
                     "Structured prose response did not match the requested fragment schema.",
                     protected_placeholder_mismatch=True,
                 ) from exc
-        self._raise_for_finish_reason(response.finish_reason, index, total)
+        try:
+            self._raise_for_finish_reason(response.finish_reason, index, total)
+        except TranslationContentFilterError as exc:
+            # Keep only known categories, never the provider response or partial text.
+            raw = getattr(response, "raw_response", None)
+            completion = getattr(raw, "raw_representation", None)
+            categories = set()
+            choices = list(getattr(completion, "choices", ()) or ())
+            for message in getattr(raw, "messages", ()) or ():
+                choices.extend(
+                    getattr(content, "raw_representation", None)
+                    for content in getattr(message, "contents", ()) or ()
+                )
+            for choice in choices:
+                results = getattr(choice, "content_filter_results", None)
+                if isinstance(results, dict):
+                    for name in (
+                        "hate",
+                        "sexual",
+                        "violence",
+                        "self_harm",
+                        "protected_material_text",
+                        "protected_material_code",
+                    ):
+                        detail = results.get(name)
+                        if isinstance(detail, dict) and detail.get("filtered") is True:
+                            categories.add(name)
+            if categories:
+                raise TranslationContentFilterError(
+                    f"{exc} Filter categories: {', '.join(sorted(categories))}."
+                ) from exc
+            raise
         logger.info(
             "Prompt %s/%s completed in %s seconds",
             index,
