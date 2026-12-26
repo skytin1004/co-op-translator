@@ -9,6 +9,31 @@ from co_op_translator.utils.markdown.processing import (
 )
 
 
+def test_mkdocs_admonition_translates_prose_and_protects_code():
+    document = (
+        '!!! info "AUDIENCE FOR THIS WORKSHOP"\n   \n'
+        "    Read `azd` first.\n\n"
+        "    **Duration:** 3-4 hours  \n"
+        "    **Level:** Beginner to Intermediate  \n\n"
+        "    ```sh\n    azd up\n    ```\n\n"
+        "Next paragraph.\n\n    keep_this()\n"
+    )
+    protected, placeholders = replace_code_blocks(document)
+    assert "Read " in protected
+    assert "**Duration:** 3-4 hours" in protected
+    assert "**Level:** Beginner to Intermediate" in protected
+    assert "azd" not in protected
+    assert "keep_this" not in protected
+    assert restore_code_blocks(protected, placeholders) == document
+
+
+def test_admonition_example_inside_fence_stays_protected():
+    document = '```markdown\n!!! info "Example"\n\n    Sample text\n```\n'
+    protected, placeholders = replace_code_blocks(document)
+    assert "Sample text" not in protected
+    assert restore_code_blocks(protected, placeholders) == document
+
+
 def test_process_markdown():
     """Test processing markdown content into chunks."""
     content = "# Test\n" * 100  # Create large content
