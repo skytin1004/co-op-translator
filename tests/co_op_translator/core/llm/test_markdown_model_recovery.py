@@ -164,7 +164,7 @@ def test_project_uses_configured_models_to_recover_a_broken_link(
     ) == (1, 0)
     assert (
         "[Guía](https://example.com/guide)"
-        in (tmp_path / "translations" / "es" / "guide.md").read_text()
+        in (tmp_path / "translations" / "es" / "guide.md").read_text(encoding="utf-8")
     )
     assert created == [("luna-pilot", 2), ("terra-pilot", 0)]
     assert luna.complete.await_count == 2
