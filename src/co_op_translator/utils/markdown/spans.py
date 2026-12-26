@@ -1,8 +1,36 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from markdown_it import MarkdownIt
+from markdown_it.token import Token
+
+
+def parse_markdown_blocks(parser: MarkdownIt, document: str) -> list[Token]:
+    """Parse MkDocs admonition bodies as Markdown while keeping source line maps."""
+    tokens = parser.parse(document)
+    if "!!!" not in document and "???" not in document:
+        return tokens
+
+    lines = document.splitlines(keepends=True)
+    changed = False
+    for token in tokens:
+        if token.type != "inline" or token.level != 1 or not token.map:
+            continue
+        header = token.map[0]
+        if not re.match(r"^(?:!!!|\?\?\?\+?)[ \t]+[\w-]+", lines[header]):
+            continue
+        # Remove only the container indent in the parser's copy. Code nested
+        # inside the body keeps its own indentation or fence.
+        for index in range(header + 1, len(lines)):
+            if not lines[index].strip():
+                continue
+            if not lines[index].startswith("    "):
+                break
+            lines[index] = lines[index][4:]
+            changed = True
+    return parser.parse("".join(lines)) if changed else tokens
 
 
 @dataclass(frozen=True, order=True)
@@ -81,7 +109,7 @@ def markdown_code_spans(document: str) -> list[MarkdownSpan]:
     """Return exact fenced, indented, and inline code spans."""
 
     parser = MarkdownIt("commonmark")
-    tokens = parser.parse(document)
+    tokens = parse_markdown_blocks(parser, document)
     offsets = _line_offsets(document)
     block_spans: list[MarkdownSpan] = []
     inline_spans: list[MarkdownSpan] = []

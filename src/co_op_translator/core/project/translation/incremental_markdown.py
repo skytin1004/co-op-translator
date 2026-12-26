@@ -13,6 +13,7 @@ from co_op_translator.core.project.translation.memory import (
     TranslationBaseline,
     TranslationUpdate,
 )
+from co_op_translator.utils.markdown.spans import parse_markdown_blocks
 
 DISCLAIMER_START = "<!-- CO-OP TRANSLATOR DISCLAIMER START -->"
 DISCLAIMER_END = "<!-- CO-OP TRANSLATOR DISCLAIMER END -->"
@@ -80,7 +81,7 @@ def split_markdown_blocks(text: str) -> list[MarkdownBlock]:
 
     lines = body.splitlines(keepends=True)
     parser = MarkdownIt("commonmark").enable("table")
-    tokens = parser.parse(body)
+    tokens = parse_markdown_blocks(parser, body)
     spans: list[tuple[int, int, str]] = []
 
     for token in tokens:

@@ -8,6 +8,7 @@ from markdown_it import MarkdownIt
 
 from co_op_translator.config.constants import LINE_BREAK_MARGIN
 from co_op_translator.utils.markdown.spans import (
+    parse_markdown_blocks,
     replace_markdown_code,
     restore_markdown_code,
 )
@@ -281,7 +282,7 @@ def _parse_markdown_text_and_code_parts(content: str) -> list[tuple[str, str]]:
         List of tuples: [(segment_text, "text"|"code"), ...]
     """
     md = MarkdownIt("commonmark")
-    tokens = md.parse(content)
+    tokens = parse_markdown_blocks(md, content)
 
     # Build mapping from line index to absolute character offset
     lines = content.splitlines(keepends=True)
